@@ -64,7 +64,7 @@ export function ReportWidgetSettings({ options, onChange }: WidgetSettingsProps<
 }
 
 export default function ReportWidget({ options }: WidgetProps<Options>) {
-  const { ref, compact } = useCompactContainer<HTMLDivElement>()
+  const { ref, compact, width } = useCompactContainer<HTMLDivElement>()
   const query = useRecord('ReportDefinition', options.reportId)
   const report = query.data as ReportDefinition | undefined
   const spec = useMemo(() => (report ? reportSpec(report) : undefined), [report])
@@ -79,7 +79,7 @@ export default function ReportWidget({ options }: WidgetProps<Options>) {
     refetchIntervalInBackground: false,
   })
   const frame = (children: ReactNode, refreshable = false) => (
-    <div ref={ref} className="w-full min-w-0" data-report-layout={compact ? 'compact' : 'wide'}>
+    <div ref={ref} className="flex min-h-full w-full min-w-0 flex-col" data-report-layout={compact ? 'compact' : 'wide'}>
       {refreshable && (
         <div className="flex justify-end px-3 pt-2">
           <button
@@ -129,9 +129,15 @@ export default function ReportWidget({ options }: WidgetProps<Options>) {
       )
     if (!result.data.buckets && !result.data.trend)
       return frame(
-        <div className="min-w-0 p-4">
-          <p className="text-xs text-muted-foreground">{report.sumField ? 'Celkový součet' : 'Počet záznamů'}</p>
-          <strong className="text-2xl tabular-nums">
+        <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 p-4 text-center">
+          <p className="text-sm text-muted-foreground">{report.sumField ? 'Celkový součet' : 'Počet záznamů'}</p>
+          <strong
+            className="block max-w-full font-semibold leading-tight tabular-nums"
+            style={{
+              fontSize: `${Math.max(22, Math.min(72, width * 0.07))}px`,
+              overflowWrap: 'anywhere',
+            }}
+          >
             {(report.sumField ? (result.data.sum ?? 0) : (result.data.total ?? 0)).toLocaleString('cs-CZ')}
           </strong>
         </div>,
