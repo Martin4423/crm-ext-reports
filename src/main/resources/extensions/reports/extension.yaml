@@ -1,0 +1,5 @@
+# Reports and report definitions belong to this extension; record permissions are handled by core ACL.
+name: { cs: Reporty, en: Reports }
+description:
+  cs: Tvorba seznamových a souhrnných reportů včetně grafů.
+  en: Build list and summary reports with charts.

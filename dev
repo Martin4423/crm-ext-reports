@@ -1,0 +1,55 @@
+#!/usr/bin/env sh
+# Vývojové příkazy (docs/extensions.md, Vývojová smyčka): najde JDK 25 a spustí Dev.java.
+#   ./dev up        celé prostředí v jednom terminálu
+#   ./dev help      všechny příkazy
+# JDK mimo obvyklá umístění: CRM_JAVA_HOME=/cesta/k/jdk-25
+# Stejný soubor je v repozitářích rozšíření: Dev.java tam přichází z balíčku @arnoldcss/sdk (docs/packages.md).
+set -eu
+cd "$(dirname "$0")"
+
+script=scripts/Dev.java
+# repozitář rozšíření: dev upgrade <verze> nejdřív nainstaluje cílové @arnoldcss/sdk, ať upgrade běží z jeho Dev.java
+# (starší SDK novější kroky upgradu nezná)
+if [ ! -f "$script" ] && [ "${1:-}" = upgrade ] && [ -n "${2:-}" ]; then
+  echo "Installing @arnoldcss/sdk@$2" >&2
+  (cd frontend && npm install --save-dev --save-exact --no-audit --no-fund "@arnoldcss/sdk@$2")
+fi
+if [ ! -f "$script" ]; then
+  script=frontend/node_modules/@arnoldcss/sdk/dev/scripts/Dev.java
+  if [ ! -f "$script" ]; then
+    # npm ci podle package-lock.json; nový repozitář ho ještě nemá (vznikne a patří do commitu)
+    install=ci
+    [ -f frontend/package-lock.json ] || install=install
+    echo "Installing frontend dependencies with @arnoldcss/sdk (npm $install)" >&2
+    (cd frontend && npm "$install")
+  fi
+fi
+
+is25() {
+  [ -x "$1/bin/java" ] && grep -q '^JAVA_VERSION="25' "$1/release" 2>/dev/null
+}
+
+jdk=""
+if [ -n "${CRM_JAVA_HOME:-}" ]; then
+  jdk=$CRM_JAVA_HOME
+elif [ -n "${JAVA_HOME:-}" ] && is25 "$JAVA_HOME"; then
+  jdk=$JAVA_HOME
+else
+  for home in "$HOME"/.sdkman/candidates/java/25* "$HOME"/.jdks/*25* /usr/lib/jvm/*25* \
+      /Library/Java/JavaVirtualMachines/*25*/Contents/Home /opt/homebrew/opt/openjdk@25 \
+      "/c/Program Files/Java"/jdk-25* "/c/Program Files/Eclipse Adoptium"/jdk-25*; do
+    if is25 "$home"; then
+      jdk=$home
+      break
+    fi
+  done
+fi
+
+if [ -n "$jdk" ]; then
+  exec "$jdk/bin/java" "$script" "$@"
+fi
+if command -v java >/dev/null 2>&1 && java -version 2>&1 | grep -q '"25'; then
+  exec java "$script" "$@"
+fi
+echo "JDK 25 not found. Install it or set CRM_JAVA_HOME to its folder." >&2
+exit 1

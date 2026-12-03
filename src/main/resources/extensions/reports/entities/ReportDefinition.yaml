@@ -1,0 +1,44 @@
+name: ReportDefinition
+label: { cs: Report, en: Report }
+labelPlural: { cs: Reporty, en: Reports }
+template: base
+ownable: true
+teamScoped: true
+auditable: true
+hasStream: false
+fields:
+  name: { type: text, required: true, maxLength: 150, label: { cs: Název, en: Name } }
+  targetEntity: { type: text, required: true, maxLength: 100, label: { cs: Entita, en: Entity } }
+  reportType:
+    type: select
+    default: list
+    options: [list, summary]
+    label: { cs: Typ reportu, en: Report type }
+    optionLabels:
+      list: { cs: Seznam, en: List }
+      summary: { cs: Souhrn, en: Summary }
+  columnsJson: { type: longText, label: { cs: Sloupce JSON, en: Columns JSON } }
+  filtersJson: { type: longText, label: { cs: Filtry JSON, en: Filters JSON } }
+  groupBy: { type: text, maxLength: 100, label: { cs: Seskupit podle, en: Group by } }
+  sumField: { type: text, maxLength: 100, label: { cs: Sčítané pole, en: Sum field } }
+  chartType:
+    type: select
+    default: none
+    options: [none, pie, bar, line]
+    label: { cs: Graf, en: Chart }
+    optionLabels:
+      none: { cs: Bez grafu, en: No chart }
+      pie: { cs: Výsečový, en: Pie }
+      bar: { cs: Sloupcový, en: Bar }
+      line: { cs: Vývojový, en: Line }
+  trendDateField: { type: text, maxLength: 100, label: { cs: Datum vývoje, en: Trend date field } }
+layouts:
+  list:
+    columns: [{ field: name }, { field: targetEntity }, { field: reportType }, { field: owner }]
+  detail:
+    panels:
+      - label: { cs: Nastavení reportu, en: Report settings }
+        rows: [[name, targetEntity], [reportType, chartType], [groupBy, sumField], [trendDateField]]
+      - label: { cs: Definice, en: Definition }
+        rows: [[columnsJson], [filtersJson]]
+  filters: [targetEntity, reportType, owner]

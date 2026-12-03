@@ -1,0 +1,44 @@
+name: Release
+
+# Tag vX.Y.Z: backend do Maven registru (cz.viacrm.extensions:reports:X.Y.Z), frontend jako
+# @arnoldcss/ext-reports@X.Y.Z. Aplikace je pak přibere přes dev deploy reports@X.Y.Z v repozitáři jádra.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: PACKAGES_TOKEN
+      - run: ./mvnw -B deploy -Drevision="$VERSION"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          registry-url: https://npm.pkg.github.com
+          scope: "@arnoldcss"
+      - name: Publish frontend
+        working-directory: frontend
+        env:
+          NODE_AUTH_TOKEN: ${{ env.PACKAGES_TOKEN }}
+        run: |
+          npm ci
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm publish
