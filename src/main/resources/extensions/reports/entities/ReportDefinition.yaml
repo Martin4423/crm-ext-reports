@@ -32,13 +32,19 @@ fields:
       bar: { cs: Sloupcový, en: Bar }
       line: { cs: Vývojový, en: Line }
   trendDateField: { type: text, maxLength: 100, label: { cs: Datum vývoje, en: Trend date field } }
+  sortField: { type: text, maxLength: 100, label: { cs: Seřadit podle, en: Sort field } }
+  sortDirection:
+    type: select
+    default: asc
+    options: [asc, desc]
+    label: { cs: Směr řazení, en: Sort direction }
 layouts:
   list:
     columns: [{ field: name }, { field: targetEntity }, { field: reportType }, { field: owner }]
   detail:
     panels:
       - label: { cs: Nastavení reportu, en: Report settings }
-        rows: [[name, targetEntity], [reportType, chartType], [groupBy, sumField], [trendDateField]]
+        rows: [[name, targetEntity], [reportType, chartType], [groupBy, sumField], [trendDateField], [sortField, sortDirection]]
       - label: { cs: Definice, en: Definition }
         rows: [[columnsJson], [filtersJson]]
   filters: [targetEntity, reportType, owner]

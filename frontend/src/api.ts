@@ -15,7 +15,10 @@ export type ReportDefinition = DataRecord & {
   sumField?: string | null
   chartType?: ChartType | null
   trendDateField?: string | null
+  sortField?: string | null
+  sortDirection?: 'asc' | 'desc' | null
 }
+export type ReportAccess = { userIds: string[] }
 export type ReportFilter = { field: string; op: string; value?: unknown }
 export type ReportBucket = { key: unknown; name?: string | null; count: number; sum?: string | number | null }
 export type ReportSpec = {
@@ -27,9 +30,17 @@ export type ReportSpec = {
   sumField?: string
   chartType: ChartType
   trendDateField?: string
+  sortField?: string
+  sortDirection?: 'asc' | 'desc'
 }
 export type TrendPoint = { label: string; value: number }
-export type ReportRunResult = { rows?: DataRecord[]; total?: number; buckets?: ReportBucket[]; trend?: TrendPoint[] }
+export type ReportRunResult = {
+  rows?: DataRecord[]
+  total?: number
+  sum?: number
+  buckets?: ReportBucket[]
+  trend?: TrendPoint[]
+}
 export type PageProgress = { loaded: number; total?: number }
 
 export function listReports() {
@@ -48,8 +59,27 @@ export function removeReport(id: string) {
   return api.delete(`/api/v1/records/${REPORT_ENTITY}/${id}`)
 }
 
-export function getReportRows(entity: string, filter: FilterNode | undefined, page: number, size = 50) {
-  const query: QueryRequest = { filter, page: { size, number: page } }
+export function getReportAccess(id: string) {
+  return api.get<ReportAccess>(`/api/v1/ext/reports/${id}/access`)
+}
+
+export function saveReportAccess(id: string, userIds: string[]) {
+  return api.put<ReportAccess>(`/api/v1/ext/reports/${id}/access`, { userIds })
+}
+
+export function getReportRows(
+  entity: string,
+  filter: FilterNode | undefined,
+  page: number,
+  size = 50,
+  sortField?: string,
+  sortDirection: 'asc' | 'desc' = 'asc',
+) {
+  const query: QueryRequest = {
+    filter,
+    ...(sortField ? { sort: [{ field: sortField, dir: sortDirection }] } : {}),
+    page: { size, number: page },
+  }
   return queryRecords(entity, query)
 }
 
@@ -57,9 +87,13 @@ export function getReportBuckets(entity: string, filter: FilterNode | undefined,
   return api.post<ReportBucket[]>(`/api/v1/records/${encodeURIComponent(entity)}/aggregate`, { filter, groupBy, sum })
 }
 
-export async function runReport(spec: ReportSpec, page = 0, onProgress?: (progress: PageProgress) => void): Promise<ReportRunResult> {
+export async function runReport(
+  spec: ReportSpec,
+  page = 0,
+  onProgress?: (progress: PageProgress) => void,
+): Promise<ReportRunResult> {
   if (spec.reportType === 'list') {
-    const result = await getReportRows(spec.targetEntity, spec.filter, page)
+    const result = await getReportRows(spec.targetEntity, spec.filter, page, 50, spec.sortField, spec.sortDirection)
     return { rows: result.items, total: result.total }
   }
   if (spec.chartType === 'line' && spec.trendDateField) {
@@ -77,9 +111,12 @@ export async function runReport(spec: ReportSpec, page = 0, onProgress?: (progre
         if (typeof rawDate !== 'string' || !rawDate) continue
         const month = rawDate.slice(0, 7)
         const rawValue = spec.sumField ? row[spec.sumField] : 1
-        const value = typeof rawValue === 'object' && rawValue !== null
-          ? Number((rawValue as { amount?: string; value?: string }).amount ?? (rawValue as { value?: string }).value ?? 0)
-          : Number(rawValue ?? 0)
+        const value =
+          typeof rawValue === 'object' && rawValue !== null
+            ? Number(
+                (rawValue as { amount?: string; value?: string }).amount ?? (rawValue as { value?: string }).value ?? 0,
+              )
+            : Number(rawValue ?? 0)
         points.set(month, (points.get(month) ?? 0) + value)
       }
       loaded += result.items.length
@@ -88,20 +125,42 @@ export async function runReport(spec: ReportSpec, page = 0, onProgress?: (progre
     }
     return { trend: [...points].sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => ({ label, value })) }
   }
-  if (!spec.groupBy) return { buckets: [] }
+  if (!spec.groupBy) {
+    const rows = await allReportRows(spec, onProgress)
+    return {
+      total: rows.length,
+      ...(spec.sumField ? { sum: rows.reduce((total, row) => total + numericValue(row[spec.sumField!]), 0) } : {}),
+    }
+  }
   return { buckets: await getReportBuckets(spec.targetEntity, spec.filter, spec.groupBy, spec.sumField) }
 }
 
 /** Load every matching record in core-sized pages for a complete spreadsheet export. */
-export async function allReportRows(spec: ReportSpec, onProgress?: (progress: PageProgress) => void): Promise<DataRecord[]> {
+export async function allReportRows(
+  spec: ReportSpec,
+  onProgress?: (progress: PageProgress) => void,
+): Promise<DataRecord[]> {
   const rows: DataRecord[] = []
   const size = 200
   for (let number = 0; ; number++) {
-    const result = await queryRecords(spec.targetEntity, { filter: spec.filter, page: { size, number } })
+    const result = await queryRecords(spec.targetEntity, {
+      filter: spec.filter,
+      ...(spec.sortField ? { sort: [{ field: spec.sortField, dir: spec.sortDirection ?? 'asc' }] } : {}),
+      page: { size, number },
+    })
     rows.push(...result.items)
     onProgress?.({ loaded: rows.length, total: result.totalCapped ? undefined : result.total })
     if (result.items.length < size) return rows
   }
+}
+
+function numericValue(value: unknown): number {
+  const raw =
+    typeof value === 'object' && value !== null
+      ? ((value as { amount?: unknown; value?: unknown }).amount ?? (value as { value?: unknown }).value)
+      : value
+  const parsed = Number(raw ?? 0)
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
 export type { RecordPage }
