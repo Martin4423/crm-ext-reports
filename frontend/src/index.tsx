@@ -4,8 +4,8 @@ import { EXTENSION } from './api'
 
 defineExtension(EXTENSION, (x) => {
   x.translations({
-    cs: { reports: { nav: 'Reporty', widget: 'Report', panel: 'Reporty' } },
-    en: { reports: { nav: 'Reports', widget: 'Report', panel: 'Reports' } },
+    cs: { reports: { nav: 'Reporty', widget: 'Report' } },
+    en: { reports: { nav: 'Reports', widget: 'Report' } },
   })
   x.navItem({ key: 'reports', label: 'reports.nav', to: '/x/reports', icon: BarChart3 })
   x.page({ key: 'reports', path: 'reports', Component: lazyComponent(() => import('./ReportsPage')) })
@@ -17,11 +17,5 @@ defineExtension(EXTENSION, (x) => {
     defaults: { reportId: '' },
     Component: lazyComponent(() => import('./ReportWidget')),
     Settings: lazyComponent(() => import('./ReportWidget').then((module) => ({ default: module.ReportWidgetSettings }))),
-  })
-  x.detailPanel({
-    key: 'context',
-    entity: '*',
-    position: 'main',
-    Component: lazyComponent(() => import('./ReportContextPanel')),
   })
 })
