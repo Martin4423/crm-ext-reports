@@ -38,13 +38,17 @@ fields:
     default: asc
     options: [asc, desc]
     label: { cs: Směr řazení, en: Sort direction }
+  showInEntity:
+    type: boolean
+    default: false
+    label: { cs: Zobrazit v seznamu entity, en: Show in entity list }
 layouts:
   list:
     columns: [{ field: name }, { field: targetEntity }, { field: reportType }, { field: owner }]
   detail:
     panels:
       - label: { cs: Nastavení reportu, en: Report settings }
-        rows: [[name, targetEntity], [reportType, chartType], [groupBy, sumField], [trendDateField], [sortField, sortDirection]]
+        rows: [[name, targetEntity], [reportType, chartType], [showInEntity], [groupBy, sumField], [trendDateField], [sortField, sortDirection]]
       - label: { cs: Definice, en: Definition }
         rows: [[columnsJson], [filtersJson]]
   filters: [targetEntity, reportType, owner]

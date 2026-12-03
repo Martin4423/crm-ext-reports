@@ -39,6 +39,7 @@ type Draft = {
   trendDateField: string
   sortField: string
   sortDirection: 'asc' | 'desc'
+  showInEntity: boolean
   accessUserIds: string[]
 }
 
@@ -55,6 +56,7 @@ const emptyDraft = (entity = 'Opportunity'): Draft => ({
   trendDateField: '',
   sortField: '',
   sortDirection: 'asc',
+  showInEntity: false,
   accessUserIds: [],
 })
 
@@ -116,6 +118,7 @@ export default function ReportsPage() {
       trendDateField: report.trendDateField ?? '',
       sortField: report.sortField ?? '',
       sortDirection: report.sortDirection ?? 'asc',
+      showInEntity: report.showInEntity ?? false,
       accessUserIds,
     })
     setResult(null)
@@ -193,6 +196,7 @@ export default function ReportsPage() {
         trendDateField: draft.trendDateField || null,
         sortField: draft.sortField || null,
         sortDirection: draft.sortDirection,
+        showInEntity: draft.showInEntity,
       })
       setDraft((current) => ({ ...current, id: saved.id, version: saved.version }))
       await saveReportAccess(saved.id, draft.accessUserIds)
@@ -456,6 +460,20 @@ export default function ReportsPage() {
                 )}
               </div>
             )}
+            <label className="mt-5 flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={draft.showInEntity}
+                onChange={(event) => set('showInEntity', event.target.checked)}
+              />
+              <span>
+                <span className="block font-medium">Zobrazit v seznamu entity</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Umožní uživatelům vybrat tento report v kompaktním panelu tabulky nebo Kanbanu.
+                </span>
+              </span>
+            </label>
             <div className="mt-5 rounded-md bg-muted/40 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -736,9 +754,7 @@ function ResultView({
       {totalOnly ? (
         <div className="rounded-lg bg-muted/40 p-5">
           <div>
-            <p className="text-sm text-muted-foreground">
-              {draft.sumField ? 'Celkový součet' : 'Počet záznamů'}
-            </p>
+            <p className="text-sm text-muted-foreground">{draft.sumField ? 'Celkový součet' : 'Počet záznamů'}</p>
             <strong className="mt-1 block text-3xl tabular-nums">
               {(draft.sumField ? (result.sum ?? 0) : (result.total ?? 0)).toLocaleString('cs-CZ')}
             </strong>
@@ -870,10 +886,7 @@ function parseJson<T>(value: unknown): T | undefined {
 function toFilter(operator: 'and' | 'or', filters: ReportFilter[], fields: FieldDef[]): FilterNode | undefined {
   const conditions = filters
     .filter(
-      (condition) =>
-        condition.field &&
-        condition.op &&
-        (condition.op !== 'between' || completeRange(condition.value)),
+      (condition) => condition.field && condition.op && (condition.op !== 'between' || completeRange(condition.value)),
     )
     .map((condition) => {
       const field = fields.find((item) => item.name === condition.field)

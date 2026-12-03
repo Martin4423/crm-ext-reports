@@ -1,6 +1,9 @@
 import { BarChart3 } from 'lucide-react'
 import { defineExtension, lazyComponent } from '@arnoldcss/sdk'
 import { EXTENSION } from './api'
+import { installEntityReportToolbar } from './EntityReportToolbar'
+
+installEntityReportToolbar()
 
 defineExtension(EXTENSION, (x) => {
   x.translations({
@@ -16,6 +19,8 @@ defineExtension(EXTENSION, (x) => {
     size: { w: 6, h: 4 },
     defaults: { reportId: '' },
     Component: lazyComponent(() => import('./ReportWidget')),
-    Settings: lazyComponent(() => import('./ReportWidget').then((module) => ({ default: module.ReportWidgetSettings }))),
+    Settings: lazyComponent(() =>
+      import('./ReportWidget').then((module) => ({ default: module.ReportWidgetSettings })),
+    ),
   })
 })

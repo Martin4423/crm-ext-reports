@@ -17,6 +17,7 @@ export type ReportDefinition = DataRecord & {
   trendDateField?: string | null
   sortField?: string | null
   sortDirection?: 'asc' | 'desc' | null
+  showInEntity?: boolean
 }
 export type ReportAccess = { userIds: string[] }
 export type ReportFilter = { field: string; op: string; value?: unknown }
