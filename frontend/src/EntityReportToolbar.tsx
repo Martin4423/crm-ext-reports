@@ -12,144 +12,275 @@ const number = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 })
 
 type ToolbarProps = { entity: string; panel: HTMLElement }
 type SessionInfo = { user: { id: string; locale?: string | null } }
-type Mount = { toolbar: HTMLElement; buttonHost: HTMLElement; panel: HTMLElement; root: Root; entity: string }
-let active: Mount | undefined
+type EntitySetting = { enabled: boolean }
+type Mount = { container: HTMLElement; host: HTMLElement; panel?: HTMLElement; root: Root; entity: string }
+let listMount: Mount | undefined
+let adminMount: Mount | undefined
 let observer: MutationObserver | undefined
 
-/** Module-only bridge into the existing list toolbar; no core source changes required. */
+/** Module-only bridge into list and entity-settings UI, without changing core source. */
 export function installEntityReportToolbar() {
   if (typeof document === 'undefined' || observer) return
   const sync = () => {
-    const match = window.location.pathname.match(/^\/r\/([^/]+)\/?$/)
-    const entity = match ? decodeURIComponent(match[1]!) : undefined
-    const toolbars = entity
-      ? [...document.querySelectorAll<HTMLInputElement>('input[aria-label^="Search"], input[aria-label^="Hledat"]')]
-          .map((input) => {
-            let parent = input.parentElement
-            while (parent && !parent.classList.contains('mb-3')) parent = parent.parentElement
-            return parent
-          })
-          .filter((parent): parent is HTMLElement => Boolean(parent?.querySelector('.sm\\:ml-auto')))
-      : []
-    const toolbar = toolbars[0]
-    if (!entity || !toolbar) {
-      unmount()
-      return
-    }
-    const rightGroup = toolbar.querySelector<HTMLElement>('.sm\\:ml-auto')!
-    if (active?.toolbar === toolbar && active.entity === entity && active.buttonHost.isConnected) return
-    unmount()
-    const buttonHost = document.createElement('div')
-    const panel = document.createElement('div')
-    panel.className = 'mb-3'
-    rightGroup.append(buttonHost)
-    toolbar.after(panel)
-    const root = createRoot(buttonHost)
-    active = { toolbar, buttonHost, panel, root, entity }
-    root.render(<EntityReportToolbar entity={entity} panel={panel} />)
+    syncListToolbar()
+    syncAdminSetting()
   }
   observer = new MutationObserver(sync)
-  observer.observe(document.body, { childList: true, subtree: true })
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state'] })
   window.addEventListener('popstate', sync)
+  document.addEventListener('click', (event) => {
+    if ((event.target as Element | null)?.closest('[role="tab"]')) window.setTimeout(sync, 0)
+  })
   sync()
 }
 
-function unmount() {
-  if (!active) return
-  active.root.unmount()
-  active.buttonHost.remove()
-  active.panel.remove()
-  active = undefined
+function syncListToolbar() {
+  const match = window.location.pathname.match(/^\/r\/([^/]+)\/?$/)
+  const entity = match ? decodeURIComponent(match[1]!) : undefined
+  const toolbars = entity
+    ? [...document.querySelectorAll<HTMLInputElement>('input[aria-label^="Search"], input[aria-label^="Hledat"]')]
+        .map((input) => {
+          let parent = input.parentElement
+          while (parent && !parent.classList.contains('mb-3')) parent = parent.parentElement
+          return parent
+        })
+        .filter((parent): parent is HTMLElement => Boolean(parent?.querySelector('.sm\\:ml-auto')))
+    : []
+  const toolbar = toolbars[0]
+  if (!entity || !toolbar) {
+    removeMount('list')
+    return
+  }
+  if (listMount?.container === toolbar && listMount.entity === entity && listMount.host.isConnected) return
+  removeMount('list')
+  const host = document.createElement('div')
+  const panel = document.createElement('div')
+  panel.className = 'mb-3'
+  toolbar.querySelector('.sm\\:ml-auto')!.append(host)
+  toolbar.after(panel)
+  const root = createRoot(host)
+  listMount = { container: toolbar, host, panel, root, entity }
+  root.render(<EntityReportToolbar entity={entity} panel={panel} />)
+}
+
+function syncAdminSetting() {
+  const match = window.location.pathname.match(/^\/admin\/entities\/([^/]+)\/?$/)
+  const entity = match ? decodeURIComponent(match[1]!) : undefined
+  const selectedTab = document.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+  const selectedTabName = selectedTab?.textContent?.trim()
+  const panelId = selectedTab?.getAttribute('aria-controls')
+  const panel =
+    ['Nastavení', 'Settings'].includes(selectedTabName ?? '') && panelId ? document.getElementById(panelId) : undefined
+  if (!entity || !panel) {
+    removeMount('admin')
+    return
+  }
+  if (adminMount?.container === panel && adminMount.entity === entity && adminMount.host.isConnected) return
+  removeMount('admin')
+  const host = document.createElement('div')
+  panel.append(host)
+  const root = createRoot(host)
+  adminMount = { container: panel, host, root, entity }
+  root.render(<EntityReportSetting entity={entity} />)
+}
+
+function removeMount(which: 'list' | 'admin') {
+  const current = which === 'list' ? listMount : adminMount
+  if (!current) return
+  current.root.unmount()
+  current.host.remove()
+  current.panel?.remove()
+  if (which === 'list') listMount = undefined
+  else adminMount = undefined
+}
+
+function EntityReportSetting({ entity }: { entity: string }) {
+  const [enabled, setEnabled] = useState(true)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get<EntitySetting>(`/api/v1/ext/reports/entities/${encodeURIComponent(entity)}`)
+      .then((setting) => !cancelled && setEnabled(setting.enabled))
+      .catch((cause: unknown) => !cancelled && setError(errorText(cause)))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [entity])
+
+  async function toggle(next: boolean) {
+    setSaving(true)
+    setError('')
+    try {
+      const setting = await api.put<EntitySetting>(`/api/v1/admin/ext/reports/entities/${encodeURIComponent(entity)}`, {
+        enabled: next,
+      })
+      setEnabled(setting.enabled)
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="mt-4 rounded-lg border p-4" aria-label="Nastavení reportů entity">
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          aria-label="Povolit reporty v seznamech entity"
+          className="mt-0.5"
+          checked={enabled}
+          disabled={loading || saving}
+          onChange={(event) => void toggle(event.target.checked)}
+        />
+        <span>
+          <span className="block font-medium">Povolit reporty v seznamech entity</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            Zobrazí uživatelům tlačítko Report v tabulce a Kanbanu této entity.
+          </span>
+        </span>
+      </label>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
+  )
 }
 
 function EntityReportToolbar({ entity, panel }: ToolbarProps) {
   const [user, setUser] = useState<SessionInfo['user'] | null>(null)
   const [metadata, setMetadata] = useState<Metadata | null>(null)
   const [reports, setReports] = useState<ReportDefinition[]>([])
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [enabled, setEnabled] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [open, setOpen] = useState(false)
-  const [result, setResult] = useState<ReportRunResult | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [results, setResults] = useState<Record<string, ReportRunResult>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
   const [refreshKey, setRefreshKey] = useState(0)
-  const selected = reports.find((report) => report.id === selectedId)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState('')
   const preferenceKey = user ? `${PREF_PREFIX}.${user.id}.${entity}` : ''
+  const selectedReports = useMemo(
+    () => reports.filter((report) => selectedIds.includes(report.id)),
+    [reports, selectedIds],
+  )
+  const availableReports = reports.filter((report) => !selectedIds.includes(report.id))
+  const labels = useMemo(() => metadata?.entities[entity]?.fields ?? {}, [metadata, entity])
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([api.get<SessionInfo>('/api/v1/auth/session'), api.get<Metadata>('/api/v1/metadata')])
-      .then(([session, meta]) => {
+    async function load() {
+      try {
+        const [session, meta, setting] = await Promise.all([
+          api.get<SessionInfo>('/api/v1/auth/session'),
+          api.get<Metadata>('/api/v1/metadata'),
+          api.get<EntitySetting>(`/api/v1/ext/reports/entities/${encodeURIComponent(entity)}`),
+        ])
         if (cancelled) return
         setUser(session.user)
         setMetadata(meta)
-        const key = `${PREF_PREFIX}.${session.user.id}.${entity}`
-        setSelectedId(localStorage.getItem(key) ?? '')
-      })
-      .catch((cause: unknown) => !cancelled && setError(errorText(cause)))
-    queryRecords('ReportDefinition', {
-      filter: {
-        and: [
-          { field: 'targetEntity', op: 'eq', value: entity },
-          { field: 'showInEntity', op: 'eq', value: true },
-        ],
-      },
-      sort: [{ field: 'name', dir: 'asc' }],
-      page: { size: 200, number: 0 },
-    })
-      .then((page) => !cancelled && setReports(page.items as ReportDefinition[]))
-      .catch((cause: unknown) => !cancelled && setError(errorText(cause)))
+        setEnabled(setting.enabled)
+        if (setting.enabled) {
+          const page = await queryRecords('ReportDefinition', {
+            filter: {
+              and: [
+                { field: 'targetEntity', op: 'eq', value: entity },
+                { field: 'showInEntity', op: 'eq', value: true },
+              ],
+            },
+            sort: [{ field: 'name', dir: 'asc' }],
+            page: { size: 200, number: 0 },
+          })
+          if (cancelled) return
+          const eligible = page.items as ReportDefinition[]
+          const key = `${PREF_PREFIX}.${session.user.id}.${entity}`
+          const stored = readSelection(localStorage.getItem(key))
+          const ids = Array.isArray(stored)
+            ? stored.filter((id): id is string => typeof id === 'string')
+            : typeof stored === 'string'
+              ? [stored]
+              : []
+          setReports(eligible)
+          setSelectedIds(ids.filter((id) => eligible.some((report) => report.id === id)))
+        }
+      } catch (cause) {
+        if (!cancelled) setError(errorText(cause))
+      } finally {
+        if (!cancelled) setLoaded(true)
+      }
+    }
+    void load()
     return () => {
       cancelled = true
     }
   }, [entity])
 
   useEffect(() => {
-    if (!open || !selected) return
+    if (!open || !selectedReports.length) return
     let cancelled = false
-    runReport(reportSpec(selected), 0)
-      .then((value) => !cancelled && setResult(value))
-      .catch((cause: unknown) => !cancelled && setError(errorText(cause)))
-      .finally(() => !cancelled && setLoading(false))
+    const request = async (
+      report: ReportDefinition,
+    ): Promise<{ id: string; result?: ReportRunResult; error?: string }> => {
+      try {
+        const result = await runReport(reportSpec(report), 0)
+        return { id: report.id, result }
+      } catch (cause) {
+        return { id: report.id, error: errorText(cause) }
+      }
+    }
+    void Promise.all(selectedReports.map(request)).then((items) => {
+      if (cancelled) return
+      setResults((current) => {
+        const next = { ...current }
+        for (const item of items) if (item.result) next[item.id] = item.result
+        return next
+      })
+      setErrors((current) => {
+        const next = { ...current }
+        for (const item of items) if (item.error) next[item.id] = item.error
+        return next
+      })
+      setRefreshing(false)
+    })
     return () => {
       cancelled = true
     }
-  }, [open, selected, refreshKey])
+  }, [open, selectedReports, refreshKey])
 
-  const labels = useMemo(() => metadata?.entities[entity]?.fields ?? {}, [metadata, entity])
-  const setSelected = (id: string) => {
-    setSelectedId(id)
-    setResult(null)
-    setError('')
-    setLoading(Boolean(id && open))
-    if (preferenceKey) {
-      if (id) localStorage.setItem(preferenceKey, id)
-      else localStorage.removeItem(preferenceKey)
-    }
+  function persistSelection(ids: string[]) {
+    setSelectedIds(ids)
+    setResults((current) => Object.fromEntries(Object.entries(current).filter(([id]) => ids.includes(id))))
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([id]) => ids.includes(id))))
+    if (preferenceKey) localStorage.setItem(preferenceKey, JSON.stringify(ids))
   }
 
-  const button = (
-    <button
-      type="button"
-      className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm ${open ? 'bg-accent' : 'bg-background hover:bg-accent'}`}
-      aria-expanded={open}
-      onClick={() => {
-        const nextOpen = !open
-        setOpen(nextOpen)
-        if (nextOpen && selected) {
-          setLoading(true)
-          setError('')
-        }
-      }}
-    >
-      <BarChart3 size={16} />
-      Report{selected ? <span className="max-w-32 truncate text-muted-foreground">· {selected.name}</span> : null}
-    </button>
-  )
+  const button =
+    enabled && loaded ? (
+      <button
+        type="button"
+        className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm ${open ? 'bg-accent' : 'bg-background hover:bg-accent'}`}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <BarChart3 size={16} />
+        Report
+        {selectedIds.length > 0 && <span className="rounded-full bg-muted px-1.5 text-xs">{selectedIds.length}</span>}
+      </button>
+    ) : null
 
   return (
     <>
       {button}
       {open &&
+        enabled &&
         createPortal(
           <section className="rounded-lg border bg-card p-4 shadow-sm" aria-label="Report v seznamu entity">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -159,39 +290,31 @@ function EntityReportToolbar({ entity, panel }: ToolbarProps) {
                 </label>
                 <select
                   id={`entity-report-${entity}`}
+                  aria-label="Přidat report"
                   className="min-w-0 max-w-xl flex-1 rounded-md border bg-background px-3 py-2 text-sm"
-                  value={selectedId}
-                  onChange={(event) => setSelected(event.target.value)}
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value) persistSelection([...selectedIds, event.target.value])
+                  }}
                 >
-                  <option value="">Vyber report…</option>
-                  {reports.map((report) => (
+                  <option value="">Přidat report…</option>
+                  {availableReports.map((report) => (
                     <option key={report.id} value={report.id}>
                       {report.name}
                     </option>
                   ))}
                 </select>
-                {selected && (
-                  <button
-                    type="button"
-                    className="inline-flex size-9 items-center justify-center rounded-md border"
-                    aria-label="Zrušit vybraný report"
-                    title="Zrušit výběr"
-                    onClick={() => setSelected('')}
-                  >
-                    <X size={16} />
-                  </button>
-                )}
               </div>
               <div className="flex items-center gap-2">
-                {selected && (
+                {selectedIds.length > 0 && (
                   <button
                     type="button"
                     className="inline-flex size-9 items-center justify-center rounded-md border"
-                    aria-label="Obnovit report"
-                    title="Obnovit report"
+                    aria-label="Obnovit reporty"
+                    title="Obnovit reporty"
                     onClick={() => {
-                      setLoading(true)
-                      setError('')
+                      setRefreshing(true)
+                      setErrors({})
                       setRefreshKey((key) => key + 1)
                     }}
                   >
@@ -212,13 +335,49 @@ function EntityReportToolbar({ entity, panel }: ToolbarProps) {
                 {error}
               </p>
             )}
-            {!error && !reports.length && (
+            {!error && loaded && reports.length === 0 && (
               <p className="mt-3 text-sm text-muted-foreground">
-                Pro tuto entitu nejsou povolené žádné kompaktní reporty.
+                Pro tuto entitu nejsou žádné reporty označené pro kompaktní zobrazení.
               </p>
             )}
-            {loading && <p className="mt-3 text-sm text-muted-foreground">Načítám report…</p>}
-            {selected && result && !loading && <CompactReport report={selected} result={result} labels={labels} />}
+            {selectedReports.length > 0 && (
+              <div
+                className="mt-4 grid min-w-0 gap-3"
+                style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 22rem), 1fr))' }}
+              >
+                {selectedReports.map((report) => (
+                  <article key={report.id} className="min-w-0 rounded-md border p-3">
+                    <header className="mb-1 flex min-w-0 items-center justify-between gap-2">
+                      <h3 className="min-w-0 truncate text-sm font-medium" title={report.name}>
+                        {report.name}
+                      </h3>
+                      <button
+                        type="button"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
+                        aria-label={`Odebrat report ${report.name}`}
+                        onClick={() => persistSelection(selectedIds.filter((id) => id !== report.id))}
+                      >
+                        <X size={15} />
+                      </button>
+                    </header>
+                    {errors[report.id] && (
+                      <p role="alert" className="py-4 text-sm text-destructive">
+                        {errors[report.id]}
+                      </p>
+                    )}
+                    {!errors[report.id] && !results[report.id] && (
+                      <p className="py-4 text-sm text-muted-foreground">Načítám report…</p>
+                    )}
+                    {results[report.id] && !errors[report.id] && (
+                      <CompactReport report={report} result={results[report.id]!} labels={labels} />
+                    )}
+                    {refreshing && results[report.id] && (
+                      <p className="text-right text-xs text-muted-foreground">Obnovuji…</p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
           </section>,
           panel,
         )}
@@ -258,7 +417,7 @@ function CompactReport({
   const columns = parseColumns(report.columnsJson, result.rows?.[0])
   const rows = result.rows ?? []
   return (
-    <div className="mt-3 overflow-x-auto rounded-md border">
+    <div className="overflow-x-auto rounded-md border">
       {rows.length ? (
         <table className="w-full text-left text-xs">
           <thead className="bg-muted/50">
@@ -294,7 +453,7 @@ function CompactReport({
 
 function SummaryList({ points }: { points: { label: string; value: number }[] }) {
   return (
-    <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="mt-3 grid gap-2 sm:grid-cols-2">
       {points.map((point) => (
         <li key={point.label} className="flex min-w-0 justify-between gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
           <span className="truncate text-muted-foreground" title={point.label}>
@@ -339,4 +498,14 @@ function displayValue(value: unknown): string {
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'Report se nepodařilo načíst.'
+}
+
+function readSelection(value: string | null): unknown {
+  if (!value) return null
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    // Older versions stored a single report ID directly instead of a JSON array.
+    return value
+  }
 }

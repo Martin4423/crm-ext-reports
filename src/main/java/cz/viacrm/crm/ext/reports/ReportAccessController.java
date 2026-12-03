@@ -18,6 +18,8 @@ class ReportAccessController {
 
     record Access(List<UUID> userIds) {}
 
+    record Permissions(boolean canEdit) {}
+
     private final ReportAccessService access;
 
     ReportAccessController(ReportAccessService access) {
@@ -27,6 +29,11 @@ class ReportAccessController {
     @GetMapping("/{id}/access")
     Access users(@PathVariable UUID id) {
         return new Access(access.users(id));
+    }
+
+    @GetMapping("/{id}/permissions")
+    Permissions permissions(@PathVariable UUID id) {
+        return new Permissions(access.canEdit(id));
     }
 
     @PutMapping("/{id}/access")

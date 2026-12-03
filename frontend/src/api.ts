@@ -18,8 +18,10 @@ export type ReportDefinition = DataRecord & {
   sortField?: string | null
   sortDirection?: 'asc' | 'desc' | null
   showInEntity?: boolean
+  assignees?: { id: string; name: string | null }[]
 }
 export type ReportAccess = { userIds: string[] }
+export type ReportPermissions = { canEdit: boolean }
 export type ReportFilter = { field: string; op: string; value?: unknown }
 export type ReportBucket = { key: unknown; name?: string | null; count: number; sum?: string | number | null }
 export type ReportSpec = {
@@ -62,6 +64,10 @@ export function removeReport(id: string) {
 
 export function getReportAccess(id: string) {
   return api.get<ReportAccess>(`/api/v1/ext/reports/${id}/access`)
+}
+
+export function getReportPermissions(id: string) {
+  return api.get<ReportPermissions>(`/api/v1/ext/reports/${id}/permissions`)
 }
 
 export function saveReportAccess(id: string, userIds: string[]) {

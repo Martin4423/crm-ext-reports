@@ -47,6 +47,11 @@ class ReportAccessService {
     }
 
     @Transactional(readOnly = true)
+    boolean canEdit(UUID reportId) {
+        return records.canEdit(ENTITY_NAME, reportId);
+    }
+
+    @Transactional(readOnly = true)
     List<UUID> users(UUID reportId) {
         records.get(ENTITY_NAME, reportId);
         return dsl.select(USER_ID)

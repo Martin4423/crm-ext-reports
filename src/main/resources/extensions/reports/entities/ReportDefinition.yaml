@@ -3,6 +3,7 @@ label: { cs: Report, en: Report }
 labelPlural: { cs: Reporty, en: Reports }
 template: base
 ownable: true
+assignable: true
 teamScoped: true
 auditable: true
 hasStream: false
