@@ -1,5 +1,6 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { ReportBucket } from './api'
+import { useCompactContainer } from './useCompactContainer'
 
 const COLORS = ['#446783', '#6f9c95', '#c49a5b', '#8e81a8', '#c97d72', '#7d9670', '#5b96a4', '#b08b70']
 const number = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 })
@@ -7,11 +8,18 @@ const number = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 })
 export type Point = { label: string; value: number }
 
 export default function ReportChart({ type, points }: { type: 'pie' | 'bar' | 'line'; points: Point[] }) {
+  const { ref, compact } = useCompactContainer<HTMLDivElement>()
+  const frame = (children: ReactNode) => (
+    <div ref={ref} className="w-full min-w-0" data-chart-layout={compact ? 'compact' : 'wide'}>
+      {children}
+    </div>
+  )
+
   if (!points.length)
-    return <p className="py-8 text-center text-sm text-muted-foreground">Pro tato kritéria nejsou data.</p>
-  if (type === 'pie') return <PieChart points={points} />
-  if (type === 'line') return <LineChart points={points} />
-  return <BarChart points={points} />
+    return frame(<p className="py-8 text-center text-sm text-muted-foreground">Pro tato kritéria nejsou data.</p>)
+  if (type === 'pie') return frame(<PieChart points={points} compact={compact} />)
+  if (type === 'line') return frame(<LineChart points={points} compact={compact} />)
+  return frame(<BarChart points={points} compact={compact} />)
 }
 
 export function bucketPoints(buckets: ReportBucket[], hasSum: boolean): Point[] {
@@ -21,7 +29,7 @@ export function bucketPoints(buckets: ReportBucket[], hasSum: boolean): Point[] 
   }))
 }
 
-function PieChart({ points }: { points: Point[] }) {
+function PieChart({ points, compact }: { points: Point[]; compact: boolean }) {
   const total = points.reduce((sum, point) => sum + Math.max(point.value, 0), 0)
   const slices = points.map((point) => Math.max(point.value, 0))
   const gradient = points
@@ -33,9 +41,15 @@ function PieChart({ points }: { points: Point[] }) {
     .join(', ')
 
   return (
-    <div className="grid items-center justify-items-center gap-8 py-6 md:grid-cols-[minmax(12rem,16rem)_1fr] md:justify-items-start">
+    <div
+      className="grid min-w-0 items-center gap-4 py-4 sm:gap-6"
+      style={{
+        gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(12rem, 16rem) minmax(0, 1fr)',
+        justifyItems: compact ? 'center' : 'start',
+      }}
+    >
       <div
-        className="relative size-48 rounded-full"
+        className={`relative rounded-full ${compact ? 'size-40' : 'size-48'}`}
         role="img"
         aria-label={`Rozdělení hodnot, celkem ${number.format(total)}`}
         style={{ background: `conic-gradient(${gradient || '#e7eaee 0% 100%'})` }}
@@ -45,24 +59,27 @@ function PieChart({ points }: { points: Point[] }) {
           <strong className="mt-1 text-xl tabular-nums">{number.format(total)}</strong>
         </div>
       </div>
-      <ul className="grid w-full gap-2 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
+      <ul
+        className="grid w-full min-w-0 gap-1.5"
+        style={{ gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(12rem, 1fr))' }}
+      >
         {points.map((point, index) => {
           const share = total ? (Math.max(point.value, 0) / total) * 100 : 0
           return (
             <li
               key={`${point.label}-${index}`}
-              className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
+              className={`flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50 ${compact ? 'text-xs' : 'text-sm'}`}
               title={point.label}
             >
               <span
                 className="size-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: COLORS[index % COLORS.length] }}
               />
-              <span className="min-w-0 flex-1 truncate">{point.label}</span>
+              <span className={`min-w-0 flex-1 ${compact ? 'break-words' : 'truncate'}`}>{point.label}</span>
               <span className="shrink-0 text-muted-foreground tabular-nums">
                 {share.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })}%
               </span>
-              <strong className="w-20 shrink-0 text-right tabular-nums">{number.format(point.value)}</strong>
+              <strong className="w-16 shrink-0 text-right tabular-nums sm:w-20">{number.format(point.value)}</strong>
             </li>
           )
         })}
@@ -71,23 +88,26 @@ function PieChart({ points }: { points: Point[] }) {
   )
 }
 
-function BarChart({ points }: { points: Point[] }) {
+function BarChart({ points, compact }: { points: Point[]; compact: boolean }) {
   const max = Math.max(1, ...points.map((point) => point.value))
   const chartColor = COLORS[0]
   return (
-    <div className="grid gap-3 py-5">
+    <div className="grid min-w-0 gap-3 py-4 sm:gap-4">
       {points.map((point, index) => {
         const width = Math.max(point.value > 0 ? 1 : 0, (point.value / max) * 100)
         return (
           <div
             key={`${point.label}-${index}`}
-            className="grid grid-cols-[minmax(6rem,12rem)_minmax(5rem,1fr)_auto] items-center gap-3 text-sm"
+            className={`grid min-w-0 items-center gap-x-3 gap-y-1.5 ${compact ? 'grid-cols-[minmax(0,1fr)_auto] text-xs' : 'grid-cols-[minmax(6rem,12rem)_minmax(5rem,1fr)_auto] gap-y-3 text-sm'}`}
           >
-            <span className="truncate text-muted-foreground" title={point.label}>
+            <span
+              className={`text-muted-foreground ${compact ? 'col-span-2 break-words' : 'truncate'}`}
+              title={point.label}
+            >
               {point.label}
             </span>
             <div
-              className="h-3 overflow-hidden rounded-full bg-muted/80"
+              className={`h-3 min-w-0 overflow-hidden rounded-full bg-muted/80 ${compact ? 'col-span-1' : ''}`}
               role="meter"
               aria-label={point.label}
               aria-valuemin={0}
@@ -99,7 +119,7 @@ function BarChart({ points }: { points: Point[] }) {
                 style={{ width: `${width}%`, backgroundColor: chartColor }}
               />
             </div>
-            <strong className="min-w-16 text-right tabular-nums">{number.format(point.value)}</strong>
+            <strong className="min-w-12 text-right tabular-nums">{number.format(point.value)}</strong>
           </div>
         )
       })}
@@ -107,15 +127,15 @@ function BarChart({ points }: { points: Point[] }) {
   )
 }
 
-function LineChart({ points }: { points: Point[] }) {
+function LineChart({ points, compact }: { points: Point[]; compact: boolean }) {
   const gradientId = useId().replaceAll(':', '')
   const values = points.map((point) => point.value)
   const min = Math.min(0, ...values)
   const max = Math.max(1, ...values)
-  const width = 720
-  const height = 280
-  const left = 60
-  const right = 18
+  const width = compact ? 400 : 720
+  const height = compact ? 250 : 280
+  const left = compact ? 48 : 60
+  const right = compact ? 10 : 18
   const top = 18
   const bottom = 46
   const plotHeight = height - top - bottom
@@ -134,10 +154,10 @@ function LineChart({ points }: { points: Point[] }) {
       ? `${path} L ${lastPoint.x} ${top + plotHeight} L ${firstPoint.x} ${top + plotHeight} Z`
       : ''
   const ticks = Array.from({ length: 5 }, (_, i) => min + ((max - min) * i) / 4)
-  const labelStep = Math.max(1, Math.ceil(points.length / 6))
+  const labelStep = Math.max(1, Math.ceil(points.length / (compact ? 4 : 6)))
 
   return (
-    <div className="py-4">
+    <div className="min-w-0 py-3 sm:py-4">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"

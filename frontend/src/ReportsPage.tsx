@@ -240,11 +240,10 @@ export default function ReportsPage() {
             : result?.buckets
               ? result.buckets.map((bucket) => ({
                   Skupina: bucket.name ?? String(bucket.key ?? ''),
-                  Počet: bucket.count,
-                  ...(draft.sumField ? { Součet: bucket.sum ?? 0 } : {}),
+                  [draft.sumField ? 'Součet' : 'Počet']: draft.sumField ? (bucket.sum ?? 0) : bucket.count,
                 }))
               : result
-                ? [{ Záznamy: result.total ?? 0, ...(draft.sumField ? { Součet: result.sum ?? 0 } : {}) }]
+                ? [{ [draft.sumField ? 'Součet' : 'Počet']: draft.sumField ? (result.sum ?? 0) : (result.total ?? 0) }]
                 : []
       if (format === 'csv') downloadCsv(rows, draft.name || 'report')
       else downloadXlsx(rows, draft.name || 'report')
@@ -735,17 +734,15 @@ function ResultView({
         </div>
       )}
       {totalOnly ? (
-        <div className="grid gap-4 rounded-lg bg-muted/40 p-5 sm:grid-cols-2">
+        <div className="rounded-lg bg-muted/40 p-5">
           <div>
-            <p className="text-sm text-muted-foreground">Počet záznamů</p>
-            <strong className="mt-1 block text-3xl tabular-nums">{(result.total ?? 0).toLocaleString('cs-CZ')}</strong>
+            <p className="text-sm text-muted-foreground">
+              {draft.sumField ? 'Celkový součet' : 'Počet záznamů'}
+            </p>
+            <strong className="mt-1 block text-3xl tabular-nums">
+              {(draft.sumField ? (result.sum ?? 0) : (result.total ?? 0)).toLocaleString('cs-CZ')}
+            </strong>
           </div>
-          {draft.sumField && (
-            <div>
-              <p className="text-sm text-muted-foreground">Celkový součet</p>
-              <strong className="mt-1 block text-3xl tabular-nums">{(result.sum ?? 0).toLocaleString('cs-CZ')}</strong>
-            </div>
-          )}
         </div>
       ) : draft.reportType === 'summary' ? (
         <div className="overflow-x-auto">
@@ -753,8 +750,9 @@ function ResultView({
             <thead>
               <tr className="border-b text-left">
                 <th className="p-2">{result.trend ? 'Období' : 'Skupina'}</th>
-                <th className="p-2 text-right">{result.trend ? (draft.sumField ? 'Součet' : 'Počet') : 'Počet'}</th>
-                {draft.sumField && result.buckets && <th className="p-2 text-right">Součet</th>}
+                <th className="p-2 text-right">
+                  {result.trend ? (draft.sumField ? 'Součet' : 'Počet') : draft.sumField ? 'Součet' : 'Počet'}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -768,12 +766,11 @@ function ResultView({
                 : (result.buckets ?? []).map((bucket, index) => (
                     <tr key={index} className="border-b last:border-0">
                       <td className="p-2">{bucket.name ?? String(bucket.key ?? '')}</td>
-                      <td className="p-2 text-right tabular-nums">{bucket.count.toLocaleString('cs-CZ')}</td>
-                      {draft.sumField && (
-                        <td className="p-2 text-right tabular-nums">
-                          {Number(bucket.sum ?? 0).toLocaleString('cs-CZ')}
-                        </td>
-                      )}
+                      <td className="p-2 text-right tabular-nums">
+                        {draft.sumField
+                          ? Number(bucket.sum ?? 0).toLocaleString('cs-CZ')
+                          : bucket.count.toLocaleString('cs-CZ')}
+                      </td>
                     </tr>
                   ))}
             </tbody>
