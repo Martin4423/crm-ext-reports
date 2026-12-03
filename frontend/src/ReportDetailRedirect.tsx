@@ -83,10 +83,7 @@ export default function ReportDetailRedirect({ entity, record }: { entity: Entit
     window.location.replace(target)
   }, [entity.name, permissions.data?.canEdit, permissions.isLoading, record.id])
 
-  if (
-    entity.name !== 'ReportDefinition' ||
-    (enteredThroughReportDetailUrl && permissions.data?.canEdit === true)
-  ) {
+  if (entity.name !== 'ReportDefinition' || (enteredThroughReportDetailUrl && permissions.data?.canEdit === true)) {
     return null
   }
 

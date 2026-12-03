@@ -1,4 +1,15 @@
 import { useId, type ReactNode } from 'react'
+import {
+  formatAddress,
+  formatDate,
+  formatDateTime,
+  formatFullName,
+  formatMoney,
+  formatNumber,
+  formatPercent,
+  optionLabel,
+  type FieldDef,
+} from '@arnoldcss/sdk'
 import type { ReportBucket } from './api'
 import { useCompactContainer } from './useCompactContainer'
 
@@ -22,9 +33,76 @@ export default function ReportChart({ type, points }: { type: 'pie' | 'bar' | 'l
   return frame(<BarChart points={points} compact={compact} />)
 }
 
-export function bucketPoints(buckets: ReportBucket[], hasSum: boolean): Point[] {
+export function bucketLabel(bucket: ReportBucket, field?: FieldDef): string {
+  if (bucket.key === null || bucket.key === undefined) return bucket.name ?? 'Bez hodnoty'
+  const key = String(bucket.key)
+  const label = optionLabel(field, key)
+  return label === key ? (bucket.name ?? key) : label
+}
+
+export function translatedOptionValue(value: unknown, field?: FieldDef): string | undefined {
+  if (!field || (field.type !== 'select' && field.type !== 'multiSelect')) return undefined
+  if (value === null || value === undefined || value === '') return ''
+  if (Array.isArray(value)) return value.map((option) => optionLabel(field, String(option))).join(', ')
+  return typeof value === 'string' ? optionLabel(field, value) : undefined
+}
+
+export function optionKeyFromLabel(value: string, field?: FieldDef): string {
+  const candidate = value.trim()
+  if (field?.type !== 'select' && field?.type !== 'multiSelect') return candidate
+  return (
+    field.options?.find((option) => {
+      const normalized = candidate.toLocaleLowerCase('cs-CZ')
+      return (
+        option.toLocaleLowerCase('cs-CZ') === normalized ||
+        Object.values(field.optionLabels?.[option] ?? {}).some(
+          (label) => label.toLocaleLowerCase('cs-CZ') === normalized,
+        )
+      )
+    }) ?? candidate
+  )
+}
+
+/** Plain-text equivalent of CRM list cells for report exports and title attributes. */
+export function fieldValueText(value: unknown, field?: FieldDef): string {
+  if (value === null || value === undefined || value === '') return ''
+  const translated = translatedOptionValue(value, field)
+  if (translated !== undefined) return translated
+  if (field?.type === 'fullName') return formatFullName(value as { first?: string; last?: string })
+  if (field?.type === 'address') return formatAddress(value as Parameters<typeof formatAddress>[0])
+  if (field?.type === 'money') return formatMoney(value as Parameters<typeof formatMoney>[0])
+  if (field?.type === 'date') return formatDate(String(value))
+  if (field?.type === 'dateTime') return formatDateTime(String(value))
+  if (field?.type === 'time') return String(value).slice(0, 5)
+  if (field?.type === 'percent') return formatPercent(value)
+  if (['integer', 'decimal'].includes(field?.type ?? '')) return formatNumber(value)
+  if ((field?.type === 'email' || field?.type === 'phone') && Array.isArray(value)) {
+    const primary = value.find((point) => point && typeof point === 'object' && 'primary' in point && point.primary)
+    const point = primary ?? value[0]
+    if (point && typeof point === 'object' && 'value' in point) return String(point.value ?? '')
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (item && typeof item === 'object') {
+          const object = item as Record<string, unknown>
+          return String(object.name ?? object.display ?? object.value ?? '')
+        }
+        return String(item ?? '')
+      })
+      .filter(Boolean)
+      .join(', ')
+  }
+  if (typeof value === 'object') {
+    const object = value as Record<string, unknown>
+    return String(object.name ?? object.display ?? object.amount ?? object.value ?? JSON.stringify(value))
+  }
+  return String(value)
+}
+
+export function bucketPoints(buckets: ReportBucket[], hasSum: boolean, field?: FieldDef): Point[] {
   return buckets.map((bucket) => ({
-    label: bucket.name ?? String(bucket.key ?? 'Bez hodnoty'),
+    label: bucketLabel(bucket, field),
     value: hasSum ? Number(bucket.sum ?? 0) : bucket.count,
   }))
 }

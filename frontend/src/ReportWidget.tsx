@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
-import { useRecord, useRecordQuery, type WidgetProps, type WidgetSettingsProps } from '@arnoldcss/sdk'
-import ReportChart, { bucketPoints } from './ReportChart'
+import { useMeta, useRecord, useRecordQuery, type WidgetProps, type WidgetSettingsProps } from '@arnoldcss/sdk'
+import ReportChart, { bucketLabel, bucketPoints } from './ReportChart'
 import { runReport, type ReportDefinition } from './api'
 import { reportSpec } from './reportSpec'
 import { useCompactContainer } from './useCompactContainer'
@@ -65,21 +65,25 @@ export function ReportWidgetSettings({ options, onChange }: WidgetSettingsProps<
 
 export default function ReportWidget({ options }: WidgetProps<Options>) {
   const { ref, compact, width } = useCompactContainer<HTMLDivElement>()
+  const meta = useMeta()
   const query = useRecord('ReportDefinition', options.reportId)
   const report = query.data as ReportDefinition | undefined
+  const targetFields = meta.entities[report?.targetEntity ?? '']?.fields ?? {}
   const spec = useMemo(() => (report ? reportSpec(report) : undefined), [report])
   const result = useQuery({
     queryKey: ['reports', 'widget', report?.id, report?.updatedAt],
     queryFn: () => runReport(spec!),
     enabled: !!spec,
     staleTime: 60_000,
-    refetchInterval: options.refreshIntervalMinutes
-      ? options.refreshIntervalMinutes * 60_000
-      : false,
+    refetchInterval: options.refreshIntervalMinutes ? options.refreshIntervalMinutes * 60_000 : false,
     refetchIntervalInBackground: false,
   })
   const frame = (children: ReactNode, refreshable = false) => (
-    <div ref={ref} className="flex min-h-full w-full min-w-0 flex-col" data-report-layout={compact ? 'compact' : 'wide'}>
+    <div
+      ref={ref}
+      className="flex min-h-full w-full min-w-0 flex-col"
+      data-report-layout={compact ? 'compact' : 'wide'}
+    >
       {refreshable && (
         <div className="flex justify-end px-3 pt-2">
           <button
@@ -118,7 +122,7 @@ export default function ReportWidget({ options }: WidgetProps<Options>) {
     )
   if (report.reportType === 'summary') {
     const points = result.data.buckets
-      ? bucketPoints(result.data.buckets, Boolean(report.sumField))
+      ? bucketPoints(result.data.buckets, Boolean(report.sumField), targetFields[report.groupBy ?? ''])
       : (result.data.trend ?? [])
     if (report.chartType && report.chartType !== 'none')
       return frame(
@@ -148,7 +152,7 @@ export default function ReportWidget({ options }: WidgetProps<Options>) {
         {(result.data.buckets ?? []).slice(0, 8).map((bucket, index) => (
           <li key={index} className="flex justify-between gap-2">
             <span className={compact ? 'min-w-0 break-words' : 'min-w-0 truncate'}>
-              {bucket.name ?? String(bucket.key ?? '')}
+              {bucketLabel(bucket, targetFields[report.groupBy ?? ''])}
             </span>
             <strong className="shrink-0 tabular-nums">{report.sumField ? bucket.sum : bucket.count}</strong>
           </li>

@@ -2,10 +2,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useState } from 'react'
 import { BarChart3, RefreshCw, X } from 'lucide-react'
-import { api, queryRecords, type DataRecord, type Metadata } from '@arnoldcss/sdk'
+import { api, queryRecords, renderValue, type DataRecord, type Metadata } from '@arnoldcss/sdk'
 import { reportSpec } from './reportSpec'
 import { runReport, type ReportDefinition, type ReportRunResult } from './api'
-import ReportChart, { bucketPoints } from './ReportChart'
+import ReportChart, { bucketPoints, fieldValueText } from './ReportChart'
 
 const PREF_PREFIX = 'crm.listReport'
 const number = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 })
@@ -396,7 +396,7 @@ function CompactReport({
 }) {
   if (result.trend) return <ReportChart type="line" points={result.trend} />
   if (result.buckets) {
-    const points = bucketPoints(result.buckets, Boolean(report.sumField))
+    const points = bucketPoints(result.buckets, Boolean(report.sumField), labels[report.groupBy ?? ''])
     if (report.chartType === 'pie' || report.chartType === 'bar')
       return <ReportChart type={report.chartType} points={points} />
     return <SummaryList points={points} />
@@ -432,11 +432,23 @@ function CompactReport({
           <tbody>
             {rows.slice(0, 6).map((row, index) => (
               <tr key={String(row.id ?? index)} className="border-t">
-                {columns.map((field) => (
-                  <td key={field} className="max-w-64 truncate px-3 py-2" title={displayValue(row[field])}>
-                    {displayValue(row[field])}
-                  </td>
-                ))}
+                {columns.map((field) => {
+                  const definition = labels[field]
+                  return (
+                    <td
+                      key={field}
+                      className="max-w-64 truncate px-3 py-2"
+                      title={fieldValueText(row[field], definition)}
+                    >
+                      {definition
+                        ? renderValue(definition, row[field], 'list', {
+                            entity: report.targetEntity,
+                            record: row,
+                          })
+                        : fieldValueText(row[field])}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>
@@ -483,17 +495,6 @@ function parseColumns(json?: string | null, row?: DataRecord) {
 
 function fieldName(field: string, fields: Metadata['entities'][string]['fields']) {
   return fields[field]?.label?.cs ?? fields[field]?.label?.en ?? field.replace(/([a-z])([A-Z])/g, '$1 $2')
-}
-
-function displayValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—'
-  if (typeof value === 'object') {
-    const obj = value as { name?: unknown; amount?: unknown; value?: unknown }
-    if (obj.name) return String(obj.name)
-    if (obj.amount !== undefined || obj.value !== undefined) return number.format(Number(obj.amount ?? obj.value))
-    return ''
-  }
-  return typeof value === 'number' ? number.format(value) : String(value)
 }
 
 function errorText(error: unknown) {

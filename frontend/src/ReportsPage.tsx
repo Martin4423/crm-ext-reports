@@ -16,6 +16,8 @@ import {
   PopoverContent,
   Input,
   Spinner,
+  optionLabel,
+  renderValue,
   canCreate,
   mayDelete,
   mayEdit,
@@ -25,7 +27,7 @@ import {
   type FilterNode,
   type LinkValue,
 } from '@arnoldcss/sdk'
-import ReportChart, { bucketPoints } from './ReportChart'
+import ReportChart, { bucketLabel, bucketPoints, fieldValueText, optionKeyFromLabel } from './ReportChart'
 import { xlsxBlob } from './xlsx'
 import {
   removeReport,
@@ -319,7 +321,10 @@ export default function ReportsPage() {
           ? (await allReportRows(currentSpec, setTrendProgress)).map((row) =>
               Object.fromEntries(
                 (currentSpec.columns.length ? currentSpec.columns : fields.slice(0, 5).map((field) => field.name)).map(
-                  (name) => [fieldLabel(fields.find((field) => field.name === name)), cellValue(row[name])],
+                  (name) => {
+                    const field = fields.find((item) => item.name === name)
+                    return [fieldLabel(field), fieldValueText(row[name], field)]
+                  },
                 ),
               ),
             )
@@ -327,7 +332,10 @@ export default function ReportsPage() {
             ? result.trend.map((point) => ({ Období: point.label, [draft.sumField ? 'Součet' : 'Počet']: point.value }))
             : result?.buckets
               ? result.buckets.map((bucket) => ({
-                  Skupina: bucket.name ?? String(bucket.key ?? ''),
+                  Skupina: bucketLabel(
+                    bucket,
+                    fields.find((field) => field.name === draft.groupBy),
+                  ),
                   [draft.sumField ? 'Součet' : 'Počet']: draft.sumField ? (bucket.sum ?? 0) : bucket.count,
                 }))
               : result
@@ -669,6 +677,41 @@ export default function ReportsPage() {
                             }
                           />
                         </>
+                      ) : !['isNull', 'isNotNull'].includes(condition.op) &&
+                        (field?.type === 'select' || field?.type === 'multiSelect') ? (
+                        condition.op === 'in' ? (
+                          <select
+                            multiple
+                            aria-label="Hodnoty filtru"
+                            className="min-h-10 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                            value={Array.isArray(condition.value) ? condition.value.map(String) : []}
+                            onChange={(event) =>
+                              updateFilter(set, draft, index, {
+                                value: Array.from(event.target.selectedOptions, (option) => option.value),
+                              })
+                            }
+                          >
+                            {field.options?.map((option) => (
+                              <option key={option} value={option}>
+                                {optionLabel(field, option)}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <select
+                            aria-label="Hodnota filtru"
+                            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                            value={String(condition.value ?? '')}
+                            onChange={(event) => updateFilter(set, draft, index, { value: event.target.value })}
+                          >
+                            <option value="">Vyber hodnotu…</option>
+                            {field.options?.map((option) => (
+                              <option key={option} value={option}>
+                                {optionLabel(field, option)}
+                              </option>
+                            ))}
+                          </select>
+                        )
                       ) : !['isNull', 'isNotNull'].includes(condition.op) ? (
                         <input
                           className="w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -814,7 +857,13 @@ function ResultView({
   exporting: boolean
 }) {
   const rows = result.rows ?? []
-  const summaryPoints = result.buckets ? bucketPoints(result.buckets, Boolean(draft.sumField)) : (result.trend ?? [])
+  const summaryPoints = result.buckets
+    ? bucketPoints(
+        result.buckets,
+        Boolean(draft.sumField),
+        fields.find((field) => field.name === draft.groupBy),
+      )
+    : (result.trend ?? [])
   const totalOnly = draft.reportType === 'summary' && !result.buckets && !result.trend
   const columns = draft.columns.length ? draft.columns : fields.slice(0, 5).map((field) => field.name)
   return (
@@ -884,7 +933,12 @@ function ResultView({
                   ))
                 : (result.buckets ?? []).map((bucket, index) => (
                     <tr key={index} className="border-b last:border-0">
-                      <td className="p-2">{bucket.name ?? String(bucket.key ?? '')}</td>
+                      <td className="p-2">
+                        {bucketLabel(
+                          bucket,
+                          fields.find((field) => field.name === draft.groupBy),
+                        )}
+                      </td>
                       <td className="p-2 text-right tabular-nums">
                         {draft.sumField
                           ? Number(bucket.sum ?? 0).toLocaleString('cs-CZ')
@@ -911,11 +965,19 @@ function ResultView({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id} className="border-b last:border-0">
-                    {columns.map((name) => (
-                      <td key={name} className="max-w-72 truncate p-2" title={cellValue(row[name])}>
-                        {cellValue(row[name])}
-                      </td>
-                    ))}
+                    {columns.map((name) => {
+                      const field = fields.find((item) => item.name === name)
+                      return (
+                        <td key={name} className="max-w-72 truncate p-2" title={fieldValueText(row[name], field)}>
+                          {field
+                            ? renderValue(field, row[name], 'list', {
+                                entity: draft.targetEntity,
+                                record: row,
+                              })
+                            : fieldValueText(row[name])}
+                        </td>
+                      )
+                    })}
                   </tr>
                 ))}
               </tbody>
@@ -1189,9 +1251,10 @@ function filterValue(value: string, field?: FieldDef, op?: string) {
   if (op === 'in')
     return value
       .split(',')
-      .map((item) => item.trim())
+      .map((item) => optionKeyFromLabel(item, field))
       .filter(Boolean)
       .map((item) => (field && ['integer', 'decimal', 'percent'].includes(field.type) ? Number(item) : item))
+  if (field?.type === 'select' || field?.type === 'multiSelect') return optionKeyFromLabel(value, field)
   if (field && ['integer', 'decimal', 'percent'].includes(field.type) && value !== '') return Number(value)
   return value
 }
@@ -1235,14 +1298,6 @@ function operatorLabel(op: string) {
       } as Record<string, string>
     )[op] ?? op
   )
-}
-function cellValue(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  if (typeof value === 'object') {
-    const object = value as Record<string, unknown>
-    return String(object.name ?? object.display ?? object.amount ?? object.value ?? JSON.stringify(value))
-  }
-  return String(value)
 }
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Operaci se nepodařilo dokončit.'
