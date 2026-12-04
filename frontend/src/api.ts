@@ -40,14 +40,39 @@ export type TrendPoint = { label: string; value: number }
 export type ReportRunResult = {
   rows?: DataRecord[]
   total?: number
+  totalCapped?: boolean
   sum?: number
   buckets?: ReportBucket[]
   trend?: TrendPoint[]
 }
 export type PageProgress = { loaded: number; total?: number }
+const MAX_REPORT_ROWS = 10_000
+const REPORT_ROW_LIMIT_MESSAGE = `Report překračuje limit ${MAX_REPORT_ROWS.toLocaleString('cs-CZ')} záznamů. Zpřesni filtry.`
+
+export async function allRecords(entity: string, query: Omit<QueryRequest, 'page'>, size = 200) {
+  const items: DataRecord[] = []
+  let pageNumber = 0
+  let cursor: string | null | undefined
+  while (true) {
+    const page = await queryRecords(entity, {
+      ...query,
+      page: { size, ...(cursor ? { cursor } : { number: pageNumber }) },
+    })
+    items.push(...page.items)
+    if (page.nextCursor) {
+      cursor = page.nextCursor
+      continue
+    }
+    if (page.items.length < size || (page.total !== undefined && !page.totalCapped && items.length >= page.total)) {
+      return items
+    }
+    cursor = undefined
+    pageNumber += 1
+  }
+}
 
 export function listReports() {
-  return queryRecords(REPORT_ENTITY, { sort: [{ field: 'name', dir: 'asc' }], page: { size: 100, number: 0 } })
+  return allRecords(REPORT_ENTITY, { sort: [{ field: 'name', dir: 'asc' }] })
 }
 
 export function saveReport(id: string | undefined, version: number | undefined, values: Record<string, unknown>) {
@@ -94,6 +119,15 @@ export function getReportBuckets(entity: string, filter: FilterNode | undefined,
   return api.post<ReportBucket[]>(`/api/v1/records/${encodeURIComponent(entity)}/aggregate`, { filter, groupBy, sum })
 }
 
+export function formatReportCount(total: number | undefined, totalCapped = false, fallback = 0): string {
+  const formatted = (total ?? fallback).toLocaleString('cs-CZ')
+  return totalCapped ? `${formatted}+` : formatted
+}
+
+export function reportCountForExport(total: number | undefined, totalCapped = false): number | string {
+  return totalCapped ? formatReportCount(total, true) : (total ?? 0)
+}
+
 export async function runReport(
   spec: ReportSpec,
   page = 0,
@@ -101,7 +135,7 @@ export async function runReport(
 ): Promise<ReportRunResult> {
   if (spec.reportType === 'list') {
     const result = await getReportRows(spec.targetEntity, spec.filter, page, 50, spec.sortField, spec.sortDirection)
-    return { rows: result.items, total: result.total }
+    return { rows: result.items, total: result.total, totalCapped: result.totalCapped }
   }
   if (spec.chartType === 'line' && spec.trendDateField) {
     const points = new Map<string, number>()
@@ -113,6 +147,7 @@ export async function runReport(
         sort: [{ field: spec.trendDateField, dir: 'asc' }],
         page: { size, number },
       })
+      assertReportRowLimit(loaded, result.items.length, result.total, result.totalCapped)
       for (const row of result.items) {
         const rawDate = row[spec.trendDateField]
         if (typeof rawDate !== 'string' || !rawDate) continue
@@ -133,10 +168,24 @@ export async function runReport(
     return { trend: [...points].sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => ({ label, value })) }
   }
   if (!spec.groupBy) {
-    const rows = await allReportRows(spec, onProgress)
-    return {
-      total: rows.length,
-      ...(spec.sumField ? { sum: rows.reduce((total, row) => total + numericValue(row[spec.sumField!]), 0) } : {}),
+    if (!spec.sumField) {
+      const result = await getReportRows(spec.targetEntity, spec.filter, 0, 1)
+      if (result.total === undefined) throw new Error('Počet záznamů se nepodařilo určit.')
+      return { total: result.total, totalCapped: result.totalCapped }
+    }
+    let total = 0
+    let sum = 0
+    const size = 200
+    for (let number = 0; ; number++) {
+      const result = await queryRecords(spec.targetEntity, {
+        filter: spec.filter,
+        page: { size, number },
+      })
+      assertReportRowLimit(total, result.items.length, result.total, result.totalCapped)
+      for (const row of result.items) sum += numericValue(row[spec.sumField])
+      total += result.items.length
+      onProgress?.({ loaded: total, total: result.totalCapped ? undefined : result.total })
+      if (result.items.length < size) return { total, sum }
     }
   }
   return { buckets: await getReportBuckets(spec.targetEntity, spec.filter, spec.groupBy, spec.sumField) }
@@ -155,9 +204,16 @@ export async function allReportRows(
       ...(spec.sortField ? { sort: [{ field: spec.sortField, dir: spec.sortDirection ?? 'asc' }] } : {}),
       page: { size, number },
     })
+    assertReportRowLimit(rows.length, result.items.length, result.total, result.totalCapped)
     rows.push(...result.items)
     onProgress?.({ loaded: rows.length, total: result.totalCapped ? undefined : result.total })
     if (result.items.length < size) return rows
+  }
+}
+
+function assertReportRowLimit(loaded: number, incoming: number, total?: number, totalCapped?: boolean) {
+  if (totalCapped || (total !== undefined && total > MAX_REPORT_ROWS) || loaded + incoming > MAX_REPORT_ROWS) {
+    throw new Error(REPORT_ROW_LIMIT_MESSAGE)
   }
 }
 

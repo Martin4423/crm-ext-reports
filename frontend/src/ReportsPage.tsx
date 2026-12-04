@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { BarChart3, ChevronsUpDown, Download, LockKeyhole, Plus, Save, Trash2, X } from 'lucide-react'
 import {
   useRecordQuery,
@@ -28,14 +29,19 @@ import {
   type LinkValue,
 } from '@arnoldcss/sdk'
 import ReportChart, { bucketLabel, bucketPoints, fieldValueText, optionKeyFromLabel } from './ReportChart'
+import { csvCell } from './csv'
 import { xlsxBlob } from './xlsx'
 import {
+  allRecords,
+  formatReportCount,
+  reportCountForExport,
   removeReport,
   getReportAccess,
   getReportPermissions,
   saveReportAccess,
   allReportRows,
   runReport,
+  REPORT_ENTITY,
   saveReport,
   type ChartType,
   type ReportDefinition,
@@ -91,13 +97,16 @@ export default function ReportsPage() {
     () => Object.values(meta.entities).filter((entity) => !entity.hidden && entity.name !== 'ReportDefinition'),
     [meta.entities],
   )
-  const savedQuery = useRecordQuery('ReportDefinition', {
-    sort: [{ field: 'name', dir: 'asc' }],
-    page: { size: 100, number: 0 },
+  const savedQuery = useQuery({
+    queryKey: ['reports', 'definitions'],
+    queryFn: () => allRecords(REPORT_ENTITY, { sort: [{ field: 'name', dir: 'asc' }] }),
   })
-  const usersQuery = useRecordQuery('User', { sort: [{ field: 'name', dir: 'asc' }], page: { size: 200, number: 0 } })
-  const activeUsers = (usersQuery.data?.items ?? []).filter((user) => user.active !== false)
-  const savedReports = useMemo(() => (savedQuery.data?.items ?? []) as ReportDefinition[], [savedQuery.data?.items])
+  const usersQuery = useQuery({
+    queryKey: ['reports', 'users'],
+    queryFn: () => allRecords('User', { sort: [{ field: 'name', dir: 'asc' }] }),
+  })
+  const activeUsers = (usersQuery.data ?? []).filter((user) => user.active !== false)
+  const savedReports = useMemo(() => (savedQuery.data ?? []) as ReportDefinition[], [savedQuery.data])
   const canCreateReport = canCreate(meta, 'ReportDefinition')
   const canEditReports = mayEdit(meta, 'ReportDefinition')
   const canDeleteReports = mayDelete(meta, 'ReportDefinition')
@@ -339,7 +348,13 @@ export default function ReportsPage() {
                   [draft.sumField ? 'Součet' : 'Počet']: draft.sumField ? (bucket.sum ?? 0) : bucket.count,
                 }))
               : result
-                ? [{ [draft.sumField ? 'Součet' : 'Počet']: draft.sumField ? (result.sum ?? 0) : (result.total ?? 0) }]
+                ? [
+                    {
+                      [draft.sumField ? 'Součet' : 'Počet']: draft.sumField
+                        ? (result.sum ?? 0)
+                        : reportCountForExport(result.total, result.totalCapped),
+                    },
+                  ]
                 : []
       if (format === 'csv') downloadCsv(rows, draft.name || 'report')
       else downloadXlsx(rows, draft.name || 'report')
@@ -873,7 +888,7 @@ function ResultView({
           <h2 className="text-lg font-semibold">Výsledek</h2>
           <p className="text-sm text-muted-foreground">
             {draft.reportType === 'list'
-              ? `${result.total ?? rows.length} záznamů · stránka ${page + 1}`
+              ? `${formatReportCount(result.total, result.totalCapped, rows.length)} záznamů · stránka ${page + 1}`
               : totalOnly
                 ? 'Celkový souhrn'
                 : `${summaryPoints.length} skupin`}
@@ -908,7 +923,9 @@ function ResultView({
           <div>
             <p className="text-sm text-muted-foreground">{draft.sumField ? 'Celkový součet' : 'Počet záznamů'}</p>
             <strong className="mt-1 block text-3xl tabular-nums">
-              {(draft.sumField ? (result.sum ?? 0) : (result.total ?? 0)).toLocaleString('cs-CZ')}
+              {draft.sumField
+                ? (result.sum ?? 0).toLocaleString('cs-CZ')
+                : formatReportCount(result.total, result.totalCapped)}
             </strong>
           </div>
         </div>
@@ -993,7 +1010,10 @@ function ResultView({
             </button>
             <button
               className="rounded border px-3 py-1 text-sm disabled:opacity-50"
-              disabled={rows.length < 50 || (result.total !== undefined && (page + 1) * 50 >= result.total)}
+              disabled={
+                rows.length < 50 ||
+                (!result.totalCapped && result.total !== undefined && (page + 1) * 50 >= result.total)
+              }
               onClick={() => onPage(page + 1)}
             >
               Další
@@ -1305,8 +1325,7 @@ function errorMessage(error: unknown) {
 function downloadCsv(rows: Record<string, unknown>[], name: string) {
   if (!rows.length) return
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))]
-  const escape = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
-  const csv = `\uFEFF${[columns.map(escape).join(';'), ...rows.map((row) => columns.map((column) => escape(row[column])).join(';'))].join('\r\n')}`
+  const csv = `\uFEFF${[columns.map(csvCell).join(';'), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(';'))].join('\r\n')}`
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url

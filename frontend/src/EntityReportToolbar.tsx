@@ -2,9 +2,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useState } from 'react'
 import { BarChart3, RefreshCw, X } from 'lucide-react'
-import { api, queryRecords, renderValue, type DataRecord, type Metadata } from '@arnoldcss/sdk'
+import { api, renderValue, type DataRecord, type Metadata } from '@arnoldcss/sdk'
 import { reportSpec } from './reportSpec'
-import { runReport, type ReportDefinition, type ReportRunResult } from './api'
+import { allRecords, formatReportCount, runReport, type ReportDefinition, type ReportRunResult } from './api'
 import ReportChart, { bucketPoints, fieldValueText } from './ReportChart'
 
 const PREF_PREFIX = 'crm.listReport'
@@ -189,18 +189,20 @@ function EntityReportToolbar({ entity, panel }: ToolbarProps) {
         setMetadata(meta)
         setEnabled(setting.enabled)
         if (setting.enabled) {
-          const page = await queryRecords('ReportDefinition', {
-            filter: {
-              and: [
-                { field: 'targetEntity', op: 'eq', value: entity },
-                { field: 'showInEntity', op: 'eq', value: true },
-              ],
+          const eligible = (await allRecords(
+            'ReportDefinition',
+            {
+              filter: {
+                and: [
+                  { field: 'targetEntity', op: 'eq', value: entity },
+                  { field: 'showInEntity', op: 'eq', value: true },
+                ],
+              },
+              sort: [{ field: 'name', dir: 'asc' }],
             },
-            sort: [{ field: 'name', dir: 'asc' }],
-            page: { size: 200, number: 0 },
-          })
+            200,
+          )) as ReportDefinition[]
           if (cancelled) return
-          const eligible = page.items as ReportDefinition[]
           const key = `${PREF_PREFIX}.${session.user.id}.${entity}`
           const stored = readSelection(localStorage.getItem(key))
           const ids = Array.isArray(stored)
@@ -402,15 +404,13 @@ function CompactReport({
     return <SummaryList points={points} />
   }
   if (report.reportType === 'summary') {
-    const value = report.sumField ? (result.sum ?? 0) : (result.total ?? 0)
+    const value = report.sumField ? number.format(result.sum ?? 0) : formatReportCount(result.total, result.totalCapped)
     return (
       <div className="py-6 text-center">
         <div className="text-xs text-muted-foreground">
           {report.sumField ? fieldName(report.sumField, labels) : 'Počet záznamů'}
         </div>
-        <strong className="block break-all text-4xl font-semibold tabular-nums sm:text-5xl">
-          {number.format(value)}
-        </strong>
+        <strong className="block break-all text-4xl font-semibold tabular-nums sm:text-5xl">{value}</strong>
       </div>
     )
   }
@@ -457,7 +457,7 @@ function CompactReport({
         <p className="p-4 text-sm text-muted-foreground">Pro tento report nejsou žádné záznamy.</p>
       )}
       <p className="border-t px-3 py-2 text-xs text-muted-foreground">
-        Zobrazeno {Math.min(rows.length, 6)} z {number.format(result.total ?? rows.length)}
+        Zobrazeno {Math.min(rows.length, 6)} z {formatReportCount(result.total, result.totalCapped, rows.length)}
       </p>
     </div>
   )

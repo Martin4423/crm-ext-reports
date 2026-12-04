@@ -1,9 +1,9 @@
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
-import { useMeta, useRecord, useRecordQuery, type WidgetProps, type WidgetSettingsProps } from '@arnoldcss/sdk'
+import { useMeta, useRecord, type WidgetProps, type WidgetSettingsProps } from '@arnoldcss/sdk'
 import ReportChart, { bucketLabel, bucketPoints } from './ReportChart'
-import { runReport, type ReportDefinition } from './api'
+import { formatReportCount, listReports, runReport, type ReportDefinition } from './api'
 import { reportSpec } from './reportSpec'
 import { useCompactContainer } from './useCompactContainer'
 
@@ -13,9 +13,9 @@ type Options = { reportId?: string; refreshIntervalMinutes?: number }
 const REFRESH_INTERVALS = [0, 1, 5, 15, 30] as const
 
 export function ReportWidgetSettings({ options, onChange }: WidgetSettingsProps<Options>) {
-  const reports = useRecordQuery('ReportDefinition', {
-    sort: [{ field: 'name', dir: 'asc' }],
-    page: { size: 100, number: 0 },
+  const reports = useQuery({
+    queryKey: ['reports', 'definitions'],
+    queryFn: listReports,
   })
   return (
     <div className="grid gap-3 p-3 text-sm">
@@ -28,7 +28,7 @@ export function ReportWidgetSettings({ options, onChange }: WidgetSettingsProps<
           onChange={(event) => onChange({ ...options, reportId: event.target.value })}
         >
           <option value="">Vyber report…</option>
-          {(reports.data?.items ?? []).map((record) => (
+          {(reports.data ?? []).map((record) => (
             <option key={record.id} value={record.id}>
               {String(record.name ?? '')}
             </option>
@@ -40,7 +40,7 @@ export function ReportWidgetSettings({ options, onChange }: WidgetSettingsProps<
             Seznam reportů se nepodařilo načíst.
           </span>
         )}
-        {!reports.isLoading && !reports.isError && !reports.data?.items.length && (
+        {!reports.isLoading && !reports.isError && !reports.data?.length && (
           <span className="text-xs text-muted-foreground">Nejdřív ulož report na stránce Reporty.</span>
         )}
       </label>
@@ -142,7 +142,9 @@ export default function ReportWidget({ options }: WidgetProps<Options>) {
               overflowWrap: 'anywhere',
             }}
           >
-            {(report.sumField ? (result.data.sum ?? 0) : (result.data.total ?? 0)).toLocaleString('cs-CZ')}
+            {report.sumField
+              ? (result.data.sum ?? 0).toLocaleString('cs-CZ')
+              : formatReportCount(result.data.total, result.data.totalCapped)}
           </strong>
         </div>,
         true,
@@ -163,7 +165,7 @@ export default function ReportWidget({ options }: WidgetProps<Options>) {
   }
   return frame(
     <p className="p-4 text-2xl font-semibold tabular-nums">
-      {(result.data.total ?? result.data.rows?.length ?? 0).toLocaleString('cs-CZ')}{' '}
+      {formatReportCount(result.data.total, result.data.totalCapped, result.data.rows?.length ?? 0)}{' '}
       <span className="text-sm font-normal text-muted-foreground">záznamů</span>
     </p>,
     true,
